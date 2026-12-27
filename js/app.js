@@ -2,7 +2,14 @@
 // '음계 연습'은 도레미파솔라시도를 시범으로 보여 주거나, 한 음씩 들려주고 따라 켤 시간을 둔다
 import { player } from './player.js';
 // 음계 연주 클립에 적힌 음의 시각과 활 방향. 단추가 눌리기 전에 받아 둔다
-const SCORE = await (await fetch('./data/scale.json')).json();
+let SCORE = null;
+try {
+  const res = await fetch('./data/scale.json');
+  if (!res.ok) throw new Error('scale.json ' + res.status);
+  SCORE = await res.json();
+} catch (e) {
+  console.warn('음계 연습 자료(scale.json)를 불러오지 못했습니다', e.message || e);
+}
 
 // 손자리: 이름과 설명. 값은 모두 어림값이다(줄 길이 343mm에서 음높이로 계산)
 const POS = {
@@ -112,7 +119,7 @@ function show(n) {
 const LIGHT = { G: { 중: '01_Do_C4', 유: '05_Sol_G4' }, A: { 중: 'Set6_01_ReFlat_Db4', 유: 'Set6_05_LaFlat_Ab4' }, C: { 중: 'Trial_High_Index', 유: 'Trial_High_Index' } };
 // '손끝' 보기는 높은음 자리의 손을 조금 따라 내려간다(m). 1번 자리 고리가 계속 보이는 만큼만
 const follow = pos => (pos === 'C' ? -0.0145 : 0);
-let stage = null, job = 0, hand = null, sliding = false, view = 'tips', cueTimer = 0;   // hand: 3D의 왼손이 지금 있는 자리. sliding: 자리를 옮기다 끊긴 상태
+let stage = null, job = 0, hand = null, sliding = false, view = 'tips', cueTimer = 0, waitTimer = 0;   // hand: 3D의 왼손이 지금 있는 자리. sliding: 자리를 옮기다 끊긴 상태
 let settle = null;                                // 켜고 있는 활이 끝났는지(true) 끊겼는지(false)를 기다리는 쪽에 알린다
 const N3 = {};
 const note3d = clip => (N3[clip] ||= { shape: stage.D.notes[clip][0], line: stage.D.notes[clip][1] });
@@ -122,7 +129,7 @@ function cue(text) {
   clearTimeout(cueTimer);
   cueTimer = setTimeout(() => { c.hidden = true; }, 1600);
 }
-function stop() { job++; player.stop(); settle?.(false); }
+function stop() { job++; sliding = false; stage?.stop(); player.stop(); settle?.(false); }
 // 소리와 그림을 함께 켠다. 값: 끝까지 켰으면 true, 다른 조작에 끊겼으면 false
 const stroke = opt => new Promise(res => {
   settle?.(false);
@@ -137,11 +144,11 @@ async function arrive(n, bow, me, s) {
   cue((down ? '▼' : '▲') + ' 손을 ' + POS[n.pos].name + '로 ' + (down ? '내립니다' : '올립니다'));
   const mid = sliding;                            // 옮기던 중에 다시 고르면 힘 빼는 단계를 건너뛴다(되돌아갔다 오지 않게)
   sliding = true;
-  if (!mid) { await stage.glide(LIGHT[hand][n.str] + '_' + bow, 0, s, ms(150)); if (me !== job) return false; }
+  if (!mid) { const ok = await stage.glide(LIGHT[hand][n.str] + '_' + bow, 0, s, ms(150)); if (!ok || me !== job) return false; }
   hand = n.pos;
   stage.follow(follow(n.pos), slide);
-  await stage.glide(LIGHT[n.pos][n.str] + '_' + bow, 0, s, slide);
-  return me === job;
+  const ok = await stage.glide(LIGHT[n.pos][n.str] + '_' + bow, 0, s, slide);
+  return ok && me === job;
 }
 
 // 소리 없이 클립의 첫 자세까지 간다: 손자리가 다르면 힘을 빼고 → 옮기고 → 그 음의 손 모양으로 당긴다.
@@ -153,31 +160,69 @@ async function prepare(n, clip, bow, forced) {
   const s = note3d(n.clip), moved = hand && hand !== n.pos;
   const far = forced && Math.abs(stage.bowAt() - (bow === 'Pull' ? -0.1 : 0.1)) > 0.05;
   if (!(await arrive(n, bow, me, s))) return false;
-  await stage.glide(clip, 0, s, ms(moved ? 150 : far ? 480 : 220));
-  if (me !== job) return false;
+  const ok = await stage.glide(clip, 0, s, ms(moved ? 150 : far ? 480 : 220));
+  if (!ok || me !== job) return false;
   sliding = false;
   return true;
 }
 // 음 하나를 한 활 켠다. 활은 지금 있는 자리에서 이어지는 쪽으로 켜고, want('Pull', 'Push')를 주면 그 방향으로 켠다.
-// 값: 끝까지 켰으면 true
-async function perform(n, want) {
+// skipPrepare: 카운트다운 동안 이미 첫 자세를 잡아 둔 경우. 값: 끝까지 켰으면 true
+async function perform(n, want, skipPrepare = false) {
   player.open();                                  // 누른 순간에 소리를 켤 수 있게 연다
   if (!n || !n.clip) { stop(); return false; }
   if (!stage) { job++; player.stop(); return stroke({ name: n.clip + '_Pull', end: 1.3, frame() {} }); }
   const bow = want || (stage.bowAt() > 0 ? 'Push' : 'Pull'), clip = n.clip + '_' + bow, s = note3d(n.clip);
-  if (!(await prepare(n, clip, bow, !!want))) return false;
+  if (!skipPrepare && !(await prepare(n, clip, bow, !!want))) return false;
   return stroke({ name: clip, end: stage.clip(clip).duration, frame: t => stage.at(clip, t, s) });
+}
+
+async function preload(names, limit = 3) {
+  let i = 0;
+  const worker = async () => { while (i < names.length) await player.load(names[i++]); };
+  await Promise.all(Array.from({ length: Math.min(limit, names.length) }, worker));
 }
 
 async function open3d() {
   try {
-    // WebGL2가 없는 기기에서는 모형(약 7MB)을 받지 않는다
+    // WebGL2가 없는 기기에서는 모형을 받지 않는다
     if (!document.createElement('canvas').getContext('webgl2')) throw new Error('WebGL2를 쓸 수 없습니다');
     const { createStage } = await import('./stage.js');
     const res = await fetch('./data/hands.json');
     if (!res.ok) throw new Error('hands.json ' + res.status);
-    const total = Math.ceil((await res.json()).glb / 3) * 4;
-    const s = await createStage($('c'), $('tags'), { onBytes: got => { $('wait').textContent = '3D 손을 불러오는 중 ' + Math.min(99, Math.round(got / total * 100)) + '%'; } });
+    const handsData = await res.json();
+    const total = handsData.glb;
+    let s = null;
+    s = await createStage($('c'), $('tags'), {
+      hands: handsData,
+      onBytes: got => { $('wait').textContent = '3D 손을 불러오는 중 ' + Math.min(99, Math.round(got / total * 100)) + '%'; },
+      onContextLost: () => {
+        halt();
+        stop();
+        stage = null;
+        $('shot').classList.remove('on');
+        $('views').hidden = true;
+        $('ringkey').hidden = true;
+        const w = $('wait');
+        w.setAttribute('role', 'status');
+        w.textContent = '3D 화면 연결이 끊겨 그림으로 보여 드립니다';
+        w.hidden = false;
+        clearTimeout(waitTimer);
+        waitTimer = setTimeout(() => { w.hidden = true; }, 4000);
+      },
+      onContextRestored: () => {
+        clearTimeout(waitTimer);
+        stage = window.stage = s;
+        const n = st.cur && st.cur.clip ? st.cur : find(4, 1, false);
+        stage.at(n.clip + '_Pull', 0, note3d(n.clip));
+        hand = n.pos;
+        stage.follow(follow(n.pos), 0);
+        $('wait').removeAttribute('role');
+        $('wait').hidden = true;
+        $('shot').classList.add('on');
+        $('views').hidden = false;
+        $('ringkey').hidden = false;
+      },
+    });
     stage = window.stage = s;
     stage.at('01_Do_C4_Pull', 0, note3d('01_Do_C4'));
     stage.mark();                                  // 1번 자리의 식지 높이에 고리를 둔다
@@ -191,14 +236,20 @@ async function open3d() {
       $('views').hidden = false;
       $('ringkey').hidden = false;
       window.ready = true;
-      for (const x of NOTES) if (x.clip) { player.load(x.clip + '_Pull'); player.load(x.clip + '_Push'); }
+      const priority = NOTES.filter(x => x.oct === st.oct && !x.sharp);
+      const rest = NOTES.filter(x => !(x.oct === st.oct && !x.sharp));
+      const queue = [...priority, ...rest].filter(x => x.clip).flatMap(x => [x.clip + '_Pull', x.clip + '_Push']);
+      preload(queue, 3);
     }));
   } catch (e) {
     console.warn(e);
-    $('wait').textContent = '3D를 열지 못해 그림으로 보여 드립니다';
-    setTimeout(() => { $('wait').hidden = true; }, 4000);     // 그림의 소지를 가리지 않게 잠시 뒤 치운다
-    $('c').remove();
-    $('tags').remove();
+    const w = $('wait');
+    w.setAttribute('role', 'status');
+    w.textContent = '3D를 열지 못해 그림으로 보여 드립니다';
+    clearTimeout(waitTimer);
+    waitTimer = setTimeout(() => { w.hidden = true; }, 4000);     // 그림의 소지를 가리지 않게 잠시 뒤 치운다
+    $('c')?.remove();
+    $('tags')?.remove();
     window.err = String(e.stack || e);
   }
 }
@@ -227,19 +278,26 @@ function pick(deg) {
 // 시범은 3D 2단계에서 만든 음계 연주 클립(Scale_Up, Scale_Down. 1초에 한 음, 당김 활부터 번갈아)을 소리에 맞춰 보여 준다.
 // 따라 켜기는 한 음을 한 활로 들려준 뒤 따라 켤 시간을 둔다. 첫 음은 시범과 같이 당김 활로 켠다
 const byPitch = p => NOTES.find(n => n.pitch === p && !n.sharp);
-const SCALE = SCORE.Up.map(x => byPitch(x.pitch));               // 도4 … 도5. 앞의 넷은 중현, 뒤의 넷은 유현
+const SCALE = SCORE ? SCORE.Up.map(x => byPitch(x.pitch)) : [];  // 도4 … 도5. 앞의 넷은 중현, 뒤의 넷은 유현
 const COLS = ['식지', '장지', '무명지', '무명지 더 당김'];        // 표의 가로: 손 모양. 두 줄에서 같은 순서로 쓴다
 const TURN = [3000, 5000];                                       // 따라 켤 시간(ms): 보통, 천천히
 const IDLE = '칸을 누르면 그 음만 한 번 켭니다.';
 const P = { tab: 'pick', order: 'up', slow: false, loop: false, run: 0, mode: '', at: -1, lock: null };
 
 const grid = $('scale');
-grid.innerHTML = '<span></span>' + COLS.map(c => '<span class="h">' + c.replace(' ', '<br>') + '</span>').join('')
-  + [0, 1].map(r => {
-    const str = SCALE[r * 4].str;
-    return '<span class="r ' + (str === '유' ? 'yu' : 'jung') + '">' + strName(str) + '</span>'
-      + SCALE.slice(r * 4, r * 4 + 4).map((n, k) => '<button type="button" data-i="' + (r * 4 + k) + '" aria-label="' + bankName(n) + ', ' + n.pitch + ', ' + strName(n.str) + ' ' + COLS[k] + '"><b>' + n.sol + '</b><small>' + n.pitch + '</small></button>').join('');
-  }).join('');
+if (SCALE.length) {
+  grid.innerHTML = '<span></span>' + COLS.map(c => '<span class="h">' + c.replace(' ', '<br>') + '</span>').join('')
+    + [0, 1].map(r => {
+      const str = SCALE[r * 4].str;
+      return '<span class="r ' + (str === '유' ? 'yu' : 'jung') + '">' + strName(str) + '</span>'
+        + SCALE.slice(r * 4, r * 4 + 4).map((n, k) => '<button type="button" data-i="' + (r * 4 + k) + '" aria-label="' + bankName(n) + ', ' + n.pitch + ', ' + strName(n.str) + ' ' + COLS[k] + '"><b>' + n.sol + '</b><small>' + n.pitch + '</small></button>').join('');
+    }).join('');
+} else {
+  grid.style.gridTemplateColumns = 'minmax(0,1fr)';
+  grid.textContent = '음계 연습 자료를 불러오지 못했습니다. 새로고침해 주세요.';
+  for (const id of ['echo', 'flow', 'slow', 'loop']) $(id).disabled = true;
+  document.querySelectorAll('#order button').forEach(b => { b.disabled = true; });
+}
 const cells = [...grid.querySelectorAll('button')];
 
 // 지금 음의 칸을 가리킨다. yours: 따라 켤 차례인가
@@ -270,10 +328,15 @@ async function awake(on) {
   try {
     if (!on) { const l = P.lock; P.lock = null; await l?.release(); return; }
     if (P.lock || !navigator.wakeLock) return;
-    const policy = document.featurePolicy || document.permissionsPolicy;
+    const policy = document.permissionsPolicy || document.featurePolicy;
     if (policy && !policy.allowsFeature('screen-wake-lock')) return;       // 허용되지 않는 틀 안(아티팩트 뷰어)에서는 요청하지 않는다
     const l = await navigator.wakeLock.request('screen');
-    if (P.mode && !P.lock) P.lock = l; else l.release();
+    if (P.mode && !P.lock) {
+      P.lock = l;
+      l.addEventListener('release', () => { if (P.lock === l) P.lock = null; }, { once: true });
+    } else {
+      await l.release();
+    }
   } catch {}
 }
 // 3D가 화면 위로 가려져 있으면 보이게 올린다. 넓은 화면에서는 시험 화면이 제 칸 안에서 굴러가므로 그 칸을, 아니면 쪽 전체를 옮긴다
@@ -321,29 +384,37 @@ function fill(t, me) {
 // 시작하기 전에 셋을 센다(1초에 하나). 활을 고쳐 잡을 시간이다. 그동안 첫 음의 손 모양을 미리 잡아 보여 준다
 async function ready(me, first, clip) {
   present(first);
-  if (stage) prepare(first, clip, 'Pull', true);
+  let prepped = false;
+  const prep = stage ? prepare(first, clip, 'Pull', true).then(ok => { prepped = ok; return ok; }) : null;
   for (let c = 3; c > 0; c--) {
     phase('ready', '준비하세요. ' + c);
-    if (!(await wait(1000, me))) return false;
+    if (!(await wait(1000, me))) return null;
   }
-  return true;
+  if (prep && !(await prep)) return null;
+  if (me !== P.run) return null;
+  return prepped ? 'prepped' : 'ready';
 }
 const sequence = () => (P.order === 'down' ? [...SCALE].reverse() : P.order === 'both' ? [...SCALE, ...[...SCALE].reverse()] : SCALE);
 
 // 따라 켜기: 한 음을 들려주고(①) 따라 켤 시간을 둔다(②)
 async function echo() {
+  if (!SCALE.length) return;
   halt();
   const me = ++P.run;
   running('echo');
   player.open();
   const seq = sequence();
-  if (!(await ready(me, seq[0], seq[0].clip + '_Pull'))) return;
+  const firstState = await ready(me, seq[0], seq[0].clip + '_Pull');
+  if (!firstState) return;
+  let readyPose = firstState === 'prepped';
   for (;;) {
     for (let k = 0; k < seq.length; k++) {
       const n = seq[k];
       present(n);
       phase('listen', '들어 보세요.');
-      if (!(await perform(n, k ? null : 'Pull')) || me !== P.run) return;
+      const skip = readyPose;
+      readyPose = false;
+      if (!(await perform(n, k ? null : 'Pull', skip)) || me !== P.run) return;
       point(SCALE.indexOf(n), true);
       phase('turn', '이제 따라 켜세요.');
       const t = TURN[+P.slow];
@@ -359,19 +430,24 @@ async function echo() {
 
 // 시범: 음계 연주 클립을 소리에 맞춰 보여 준다. '천천히'는 절반 빠르기의 소리를 쓴다
 async function flow() {
+  if (!SCALE.length) return;
   halt();
   const me = ++P.run;
   running('flow');
   player.open();
   const parts = P.order === 'both' ? ['Up', 'Down'] : [P.order === 'down' ? 'Down' : 'Up'];
-  if (!(await ready(me, byPitch(SCORE[parts[0]][0].pitch), 'Scale_' + parts[0]))) return;
+  const firstState = await ready(me, byPitch(SCORE[parts[0]][0].pitch), 'Scale_' + parts[0]);
+  if (!firstState) return;
+  let readyPose = firstState === 'prepped';
   for (;;) {
     for (const d of parts) {
       const S = SCORE[d], clip = 'Scale_' + d, slow = P.slow, first = byPitch(S[0].pitch);
       present(first);
       phase('flow', '시범입니다. 익숙해지면 함께 켜 보세요.');
+      const skip = readyPose;
+      readyPose = false;
       if (!stage) { job++; player.stop(); }
-      else if (!(await prepare(first, clip, 'Pull', true))) return;      // 다른 손자리에 있었으면 1번 자리로 옮긴다
+      else if (!skip && !(await prepare(first, clip, 'Pull', true))) return;      // 다른 손자리에 있었으면 1번 자리로 옮긴다
       if (me !== P.run) return;
       let at = 0;
       const ok = await stroke({
@@ -392,13 +468,14 @@ async function flow() {
 
 // 칸을 누르거나 화살표 키로 옮기면 그 음만 한 활 켠다
 function jump(i) {
+  if (!SCALE.length) return;
   halt();
   const n = SCALE[i];
   present(n);
   phase('idle', IDLE);
   perform(n);
 }
-const step = d => jump(Math.max(0, Math.min(SCALE.length - 1, (P.at < 0 ? (d > 0 ? -1 : SCALE.length) : P.at) + d)));
+const step = d => { if (!SCALE.length) return; jump(Math.max(0, Math.min(SCALE.length - 1, (P.at < 0 ? (d > 0 ? -1 : SCALE.length) : P.at) + d))); };
 
 function tab(name) {
   if (P.tab === name) return;
@@ -406,14 +483,14 @@ function tab(name) {
   stop();
   P.tab = name;
   $('app').dataset.tab = name;
-  for (const b of $('tabs').children) press(b, b.dataset.tab === name);
+  for (const b of $('tabs').children) b.setAttribute('aria-selected', String(b.dataset.tab === name));
   $('pane-pick').hidden = name !== 'pick';
   $('pane-scale').hidden = name !== 'scale';
   $('turn').hidden = name !== 'scale';
   if (name === 'scale') {
     point(SCALE.indexOf(st.cur));
-    phase('idle', IDLE);
-    player.load('Scale_Up'); player.load('Scale_Down');
+    phase('idle', SCALE.length ? IDLE : '음계 연습 자료를 불러오지 못했습니다.');
+    if (SCALE.length) { player.load('Scale_Up'); player.load('Scale_Down'); }
   }
 }
 
@@ -449,14 +526,15 @@ $('loop').addEventListener('click', () => { P.loop = !P.loop; press($('loop'), P
 
 // 키보드: 글자가 아니라 키의 자리(code)를 읽는다. Shift+숫자와 맥의 Option+숫자는 다른 글자가 입력되기 때문이다
 addEventListener('keydown', e => {
-  if (e.key === 'Alt') { e.preventDefault(); return; }          // Alt만 눌렀을 때 브라우저 메뉴로 초점이 가지 않게
+  const tag = e.target.tagName || '', typing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
+  if (e.key === 'Alt') { if (P.tab === 'pick') e.preventDefault(); return; }          // Alt만 눌렀을 때 브라우저 메뉴로 초점이 가지 않게
   if (P.tab === 'scale' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
-    const tag = e.target.tagName || '', typing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
-    // Space: 단추에 초점이 있으면 그 단추가 눌리므로 그대로 둔다
-    if (e.code === 'Space' && !typing && tag !== 'BUTTON' && tag !== 'A') { e.preventDefault(); if (!e.repeat) { if (P.mode) halt(); else echo(); } return; }
+    const kbFocus = (tag === 'BUTTON' || tag === 'A') && e.target.matches?.(':focus-visible') && e.target.getAttribute('aria-selected') !== 'true';
+    if (e.code === 'Space' && !typing && !kbFocus) { e.preventDefault(); if (!e.repeat) { if (P.mode) halt(); else echo(); } return; }
     if ((e.code === 'ArrowRight' || e.code === 'ArrowLeft') && !typing) { e.preventDefault(); if (!e.repeat) step(e.code === 'ArrowRight' ? 1 : -1); return; }
     if (e.code === 'Escape' && P.mode) { halt(); return; }
   }
+  if (P.tab !== 'pick' || typing) return;
   const m = /^(?:Digit|Numpad)([1-7])$/.exec(e.code);
   if (!m || e.metaKey) return;
   e.preventDefault();                                            // Ctrl+숫자의 탭 이동을 막는다
@@ -468,7 +546,7 @@ addEventListener('keydown', e => {
   const combo = [e.ctrlKey && 'Ctrl', e.shiftKey && 'Shift', e.altKey && 'Alt', String(deg)].filter(Boolean).join(' + ');
   $('keylog').textContent = '받은 키: ' + combo + ' → ' + (typeof got === 'string' ? '안내' : bankName(got));
 });
-addEventListener('keyup', e => { if (e.key === 'Alt') e.preventDefault(); });
+addEventListener('keyup', e => { if (e.key === 'Alt' && P.tab === 'pick') e.preventDefault(); });
 $('views').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b || !stage) return;

@@ -11,14 +11,26 @@ export const VIEWS = {
   left: [[0.07, 0.0, -0.8], [0.012, -0.028, 0], 0.27],    // 왼손: 관객 쪽에서
   duo: [[0.28, 0.36, 1.25], [0.23, -0.07, 0.07], 0.71],   // 두 손: 연주자 쪽에서 왼손과 활 잡은 손. 활을 끝까지 뺀 때의 오른손까지 담는다
 };
-const ease = (t) => t * t * (3 - 2 * t), bytes = (s) => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+const ease = (t) => t * t * (3 - 2 * t);
 const TIP = { 식지: "L_index-finger-tip", 장지: "L_middle-finger-tip", 무명지: "L_ring-finger-tip", 소지: "L_pinky-finger-tip" };
 
-export async function createStage(canvas, tags, { onBytes = () => {} } = {}) {
+export async function createStage(canvas, tags, { onBytes = () => {}, hands = null, onContextLost = null, onContextRestored = null } = {}) {
   const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(u + " " + r.status); return r; };
-  const text = async (u) => { const r = await get(u), rd = r.body?.getReader(); if (!rd) return r.text(); const parts = []; let got = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); onBytes(got += value.length); } return new Blob(parts).text(); };
-  const [D, raw, sh] = await Promise.all([get("./data/hands.json").then((r) => r.json()), text("./data/hands.glb.txt"), get("./data/shade.txt").then((r) => r.text())]);
-  const G = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(bytes(raw).buffer, ""), root = G.scene, shade = bytes(sh);
+  const bin = async (u, report = false) => {
+    const r = await get(u), rd = r.body?.getReader();
+    if (!rd) return new Uint8Array(await r.arrayBuffer());
+    const parts = []; let got = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; if (report) onBytes(got); }
+    const out = new Uint8Array(got); let off = 0;
+    for (const p of parts) { out.set(p, off); off += p.length; }
+    return out;
+  };
+  const [D, raw, shade] = await Promise.all([
+    hands ? Promise.resolve(hands) : get("./data/hands.json").then((r) => r.json()),
+    bin("./data/hands.glb", true),
+    get("./data/shade.bin").then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b)),
+  ]);
+  const G = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(raw.buffer, ""), root = G.scene;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" }); renderer.setClearColor(0, 0); renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.12; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.BasicShadowMap; renderer.shadowMap.autoUpdate = false;
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 1, 0.05, 12); scene.environment = studio(renderer); scene.environmentIntensity = 0.95; scene.add(root);
   // 빛은 보는 쪽을 따라간다. 그림자는 왼손과 활 잡은 손을 함께 덮는다
@@ -47,13 +59,17 @@ export async function createStage(canvas, tags, { onBytes = () => {} } = {}) {
   const pose = (name, t) => { const c = CLIP[name], a = mixer.clipAction(c); if (on !== name) { mixer.stopAllAction(); a.play(); on = name; } a.time = Math.min(c.duration - 1e-4, Math.max(0, t)); mixer.update(0); };
   const bow = nodes.BowStroke, E = new THREE.Vector3(...bow.userData.bow_direction), tmp = new THREE.Vector3();
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.01085, 0.00055, 10, 64), new THREE.MeshBasicMaterial({ color: 0xffcf3f, toneMapped: false })); ring.rotation.x = Math.PI / 2; ring.visible = false; scene.add(ring);
-  let cur = null, raf = 0, moving = 0, flying = 0, looking = "tips", dirty = true, labels = true, marked = true, lift = 0, want = 0, lifting = 0;   // lift: 손끝 보기가 손을 따라 내려간 높이(m), want: 가려는 높이
+  let cur = null, raf = 0, moving = 0, flying = 0, looking = "tips", dirty = true, labels = true, marked = true, lift = 0, want = 0, lifting = 0, lost = false, settleGlide = null;   // lift: 손끝 보기가 손을 따라 내려간 높이(m), want: 가려는 높이
+  const stopGlide = () => {
+    if (moving) { cancelAnimationFrame(moving); moving = 0; }
+    if (settleGlide) { const done = settleGlide; settleGlide = null; done(false); }
+  };
   // 살의 그늘: 지금 섞인 모양의 비율대로 섞는다
   const shadeNow = () => { for (const s of skins) { const d = s.o.morphTargetDictionary, w0 = (k) => s.o.morphTargetInfluences[d["shape_" + k]] || 0, NEW = s.left ? Object.keys(D.mix).filter((k) => w0(k) > 0.004) : [], W = Object.keys(s.ao).map((k) => [k, w0(k) - NEW.reduce((p, n) => p + w0(n) * (D.mix[n][k] || 0), 0)]).filter((x) => x[1] > 0.004), sig = W.map((x) => x[0] + x[1].toFixed(2)).join(); if (s.sig === sig) continue; s.sig = sig; const T = W.reduce((p, x) => p + x[1], 0) || 1, a = s.a, L = W.map(([k, w]) => [s.ao[k], w / T / 255]); if (L.length === 1) { const [A, w] = L[0]; for (let i = 0; i < s.n; i++) a[i * 2] = A[i] * w; } else for (let i = 0; i < s.n; i++) { let v = 0; for (const [A, w] of L) v += A[i] * w; a[i * 2] = v; } s.o.geometry.attributes._shade.needsUpdate = true; } };
   const put = (from, to, w) => { list.forEach(([o, p], i) => { const A = from[i], B = to[i]; if (p === "morphTargetInfluences") { const m = o[p]; for (let k = 0; k < m.length; k++) m[k] = A[k] + (B[k] - A[k]) * w; } else if (p === "quaternion") o[p].slerpQuaternions(A, B, w); else o[p].lerpVectors(A, B, w); }); shadeNow(); dirty = true; ask(); };
   const paint = () => { for (const [n, o] of Object.entries(str)) { const on = marked && cur && n === (cur.line === "유" ? "String_Yu" : "String_Jung"); const yu = n === "String_Yu"; o.material.color.setRGB(...(on ? (yu ? [1, 0.42, 0.01] : [0.01, 0.2, 0.9]) : [0.9, 0.84, 0.7])); o.material.emissive.setRGB(...(on ? (yu ? [0.5, 0.14, 0] : [0, 0.07, 0.42]) : [0, 0, 0])); } };
   canvas.addEventListener("wheel", (e) => { if (!e.ctrlKey && !e.metaKey) e.stopImmediatePropagation(); }, { capture: true }); // 휠은 화면을 내리는 데 쓴다. 확대는 두 손가락이나 Ctrl+휠
-  const ctl = new OrbitControls(cam, canvas); canvas.style.touchAction = "pan-y"; ctl.enablePan = false; ctl.minDistance = 0.2; ctl.maxDistance = 3.2; ctl.addEventListener("start", () => cancelAnimationFrame(flying)); ctl.addEventListener("change", () => { dirty = true; ask(); });
+  const ctl = new OrbitControls(cam, canvas); canvas.style.touchAction = "pan-y"; ctl.enablePan = false; ctl.minDistance = 0.2; ctl.maxDistance = 3.2; ctl.addEventListener("start", () => { if (flying) { cancelAnimationFrame(flying); flying = 0; ask(); } }); ctl.addEventListener("change", () => { dirty = true; ask(); });
   const X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3();
   const lamps = () => {
     cam.updateMatrixWorld(); cam.matrixWorld.extractBasis(X, Y, Z); const T = ctl.target, r = Math.min(0.42, Math.max(0.16, cam.userData.span * 0.62));
@@ -65,24 +81,42 @@ export async function createStage(canvas, tags, { onBytes = () => {} } = {}) {
     const seen = []; const pin = (name, p, dx, dy) => { const el = tags.querySelector(`[data-t="${name}"]`); if (!el) return; tmp.copy(p).project(cam); if (Math.abs(tmp.x) > 0.97 || Math.abs(tmp.y) > 0.94 || tmp.z > 1) return; let x = (tmp.x * 0.5 + 0.5) * w + dx, y = (0.5 - tmp.y * 0.5) * h + dy; for (const q of seen) if (Math.abs(q[0] - x) < 54 && Math.abs(q[1] - y) < 21) y = q[1] + 21; seen.push([x, y]); el.hidden = false; el.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`; };
     const away = cam.position.z < 0 ? -1 : 1, close = cam.userData.span < 0.4; for (const f of D.shapes[cur.shape].fingers) { const b = nodes[TIP[f]] || nodes[TIP[f].replace(/-/g, "")]; if (b) pin(f, b.getWorldPosition(new THREE.Vector3()), away * (close ? 46 : 28), 0); }
   };
-  const draw = () => { raf = 0; if (dirty) { root.updateMatrixWorld(true); lamps(); dirty = false; } renderer.render(scene, cam); place(); }, ask = () => { raf ||= requestAnimationFrame(draw); };
-  const fit = () => { const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.setSize(w, h, false); cam.aspect = w / h; const s = cam.userData.span || 0.74, d = cam.position.distanceTo(ctl.target) || 1, k = cam.userData.d0 || d; cam.fov = 2 * Math.atan(Math.max(s / 2 / k / cam.aspect, s * 0.27 / k)) * 180 / Math.PI; cam.updateProjectionMatrix(); dirty = true; ask(); };
+  const draw = () => { raf = 0; if (lost) return; if (dirty) { root.updateMatrixWorld(true); lamps(); dirty = false; } renderer.render(scene, cam); place(); }, ask = () => { if (lost) return; raf ||= requestAnimationFrame(draw); };
+  const fit = () => { if (lost) return; const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.setSize(w, h, false); cam.aspect = w / h; const s = cam.userData.span || 0.74, d = cam.position.distanceTo(ctl.target) || 1, k = cam.userData.d0 || d; cam.fov = 2 * Math.atan(Math.max(s / 2 / k / cam.aspect, s * 0.27 / k)) * 180 / Math.PI; cam.updateProjectionMatrix(); dirty = true; ask(); };
+  canvas.addEventListener("webglcontextlost", (e) => {
+    e.preventDefault();
+    lost = true;
+    stopGlide();
+    if (flying) { cancelAnimationFrame(flying); flying = 0; }
+    if (lifting) { cancelAnimationFrame(lifting); lifting = 0; }
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    onContextLost?.();
+  });
+  canvas.addEventListener("webglcontextrestored", () => {
+    lost = false;
+    const prevEnv = scene.environment;
+    scene.environment = studio(renderer);
+    prevEnv?.dispose();
+    dirty = true;
+    fit();
+    onContextRestored?.();
+  });
   // 카메라와 보는 점을 같은 만큼 위아래로 옮긴다(돌려 본 각도는 그대로)
   const liftTo = (y, ms) => {
     cancelAnimationFrame(lifting); lifting = 0; const from = lift, set = (w) => { const d = from + (y - from) * w - lift; if (!d) return; lift += d; cam.position.y += d; ctl.target.y += d; ctl.update(); dirty = true; ask(); };
     if (ms <= 0) return set(1); const t0 = performance.now(), step = (now) => { const w = Math.min(1, (now - t0) / ms); lifting = w < 1 ? requestAnimationFrame(step) : 0; set(ease(w)); }; lifting = requestAnimationFrame(step);
   };
   const api = {
-    D, cam, ctl, fit, ask, renderer,
+    D, cam, ctl, fit, ask, renderer, stop: stopGlide,
     // 손끝 보기에서 화면을 y(m)만큼 올리거나(+) 내린다(-). 다른 보기에서는 값만 기억한다
     follow(y, ms = 220) { if (y === want) return; want = y; if (looking !== "tips") return; if (flying) return api.view(looking, ms); liftTo(want, ms); },
     // 클립을 t초 자리에 둔다. n은 지금 켜는 음(줄 표시와 손가락 이름에 쓴다)
-    at(name, t, n) { cancelAnimationFrame(moving); moving = 0; pose(name, t); if (n && n !== cur) { cur = n; paint(); } shadeNow(); dirty = true; ask(); },
+    at(name, t, n) { stopGlide(); pose(name, t); if (n && n !== cur) { cur = n; paint(); } shadeNow(); dirty = true; ask(); },
     // 지금 자세에서 클립의 t초 자리로 부드럽게 옮긴다
     glide(name, t, n, ms = 220) {
-      cancelAnimationFrame(moving); moving = 0; const from = read(); on = null; pose(name, t); const to = read(); mixer.stopAllAction(); on = null; if (n) { cur = n; paint(); }
-      if (ms <= 0) { put(from, to, 1); return Promise.resolve(); } put(from, to, 0); const t0 = performance.now();
-      return new Promise((done) => { const step = (now) => { const w = Math.min(1, (now - t0) / ms); moving = w < 1 ? requestAnimationFrame(step) : 0; put(from, to, ease(w)); if (w >= 1) done(); }; moving = requestAnimationFrame(step); });
+      stopGlide(); const from = read(); on = null; pose(name, t); const to = read(); mixer.stopAllAction(); on = null; if (n) { cur = n; paint(); }
+      if (ms <= 0) { put(from, to, 1); return Promise.resolve(true); } put(from, to, 0); const t0 = performance.now();
+      return new Promise((resolve) => { settleGlide = resolve; const step = (now) => { const w = Math.min(1, (now - t0) / ms); if (w >= 1) { moving = 0; const done = settleGlide; settleGlide = null; put(from, to, 1); done?.(true); return; } moving = requestAnimationFrame(step); put(from, to, ease(w)); }; moving = requestAnimationFrame(step); });
     },
     bowAt: () => bow.position.dot(E), clip: (name) => CLIP[name],
     view(name, ms = 500) {
