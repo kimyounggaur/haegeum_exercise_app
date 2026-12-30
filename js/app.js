@@ -556,28 +556,6 @@ $('views').addEventListener('click', e => {
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { halt(); stop(); } });
 
-// 24음 표
-const GROUPS = [
-  ['낮은 계이름 · Ctrl + 숫자', 4, 0], ['높은 계이름 · Shift + 숫자', 5, 0],
-  ['반음, 낮은 구간 · Alt + 숫자', 4, 1], ['반음, 높은 구간 · Shift + Alt + 숫자', 5, 1],
-];
-const cell = (tr, html) => { const td = document.createElement('td'); td.innerHTML = html; tr.append(td); return td; };
-const body = document.querySelector('#tbl tbody');
-for (const [title, oct, sharp] of GROUPS) {
-  const g = document.createElement('tr');
-  g.className = 'grp';
-  cell(g, title).colSpan = 4;
-  body.append(g);
-  for (const n of NOTES.filter(x => x.oct === oct && x.sharp === sharp)) {
-    const tr = document.createElement('tr');
-    cell(tr, String(n.deg));
-    cell(tr, n.sol + '<small>' + (n.sharp ? n.pitch + ' = ' + flatName(n.pitch) : n.pitch) + '</small>');
-    cell(tr, '<span class="' + (n.str === '유' ? 'yu' : 'jung') + '">' + strName(n.str) + '</span> ' + n.finger + '<small>당김 ' + mm(n.depth) + '</small>');
-    cell(tr, POS[n.pos].name + (n.trial ? '<span class="tag">시험</span>' : '') + '<small>' + n.src + '</small>');
-    body.append(tr);
-  }
-}
-
 window.hg = { st, P, TURN, player };               // 검사용
 show(find(4, 1, false));
 open3d();
