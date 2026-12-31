@@ -112,6 +112,13 @@ export async function createStage(canvas, tags, { onBytes = () => {}, hands = nu
     follow(y, ms = 220) { if (y === want) return; want = y; if (looking !== "tips") return; if (flying) return api.view(looking, ms); liftTo(want, ms); },
     // 클립을 t초 자리에 둔다. n은 지금 켜는 음(줄 표시와 손가락 이름에 쓴다)
     at(name, t, n) { stopGlide(); pose(name, t); if (n && n !== cur) { cur = n; paint(); } shadeNow(); dirty = true; ask(); },
+    // 두 클립의 자세를 w(0~1)만큼 섞어 둔다. a 클립의 ta초 자세에서 b 클립의 tb초 자세로. n은 지금 켜는 음
+    mix(a, ta, b, tb, w, n) {
+      stopGlide(); pose(a, ta); const from = read(); pose(b, tb); const to = read();
+      mixer.stopAllAction(); on = null;
+      if (n && n !== cur) { cur = n; paint(); }
+      put(from, to, w);
+    },
     // 지금 자세에서 클립의 t초 자리로 부드럽게 옮긴다
     glide(name, t, n, ms = 220) {
       stopGlide(); const from = read(); on = null; pose(name, t); const to = read(); mixer.stopAllAction(); on = null; if (n) { cur = n; paint(); }

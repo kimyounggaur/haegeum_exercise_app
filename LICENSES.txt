@@ -11,6 +11,9 @@
 4) three.js r170 - MIT License - https://github.com/mrdoob/three.js   (이 화면의 vendor 폴더)
 5) meshoptimizer - MIT License, Copyright (c) 2016-2026 Arseny Kapoulkine - https://github.com/zeux/meshoptimizer   (앱용 GLB의 압축 풀기)
 6) 율명 글꼴: Noto Sans CJK KR (OFL 1.1), DejaVu Sans
+7) 곡 연습의 가락: 저작권이 끝난 옛 가락을 계이름과 박으로 새로 적었다. 출판된 편곡을 옮기지 않았고 가사는 싣지 않았다.
+   비행기(미국 동요 Mary Had a Little Lamb), 나비야(독일 민요 Hänschen klein), 작은별(프랑스 민요 Ah! vous dirai-je, maman),
+   환희의 송가(베토벤 교향곡 9번(1824)의 앞 여덟 마디), 아리랑(우리 민요. 꾸밈음은 한 음으로 줄임)
 
 ==================== Microsoft Rocketbox ====================
 MIT License

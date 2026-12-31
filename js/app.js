@@ -1,6 +1,8 @@
 // 화면 조작: 계이름을 고르면 손 모양을 바꾸고(3D, 열 수 없으면 그림) 한 활로 켠다. 3D는 stage.js, 소리는 player.js
-// '음계 연습'은 도레미파솔라시도를 시범으로 보여 주거나, 한 음씩 들려주고 따라 켤 시간을 둔다
+// '음계 연습'은 도레미파솔라시도를 시범으로 보여 주거나, 한 음씩 들려주고 따라 켤 시간을 둔다. '곡 연습'은 song.js가 맡는다
 import { player } from './player.js';
+import { POS, HEIGHT, NOTES, find, flatName, strName, mm, bankName } from './notes.js';
+import { createSong } from './song.js';
 // 음계 연주 클립에 적힌 음의 시각과 활 방향. 단추가 눌리기 전에 받아 둔다
 let SCORE = null;
 try {
@@ -11,51 +13,7 @@ try {
   console.warn('음계 연습 자료(scale.json)를 불러오지 못했습니다', e.message || e);
 }
 
-// 손자리: 이름과 설명. 값은 모두 어림값이다(줄 길이 343mm에서 음높이로 계산)
-const POS = {
-  G: { name: '1번 자리', where: '산성에서 식지까지 약 151mm' },
-  A: { name: '반음 자리', where: '1번 자리보다 약 11mm 아래' },
-  C: { name: '높은음 자리', where: '1번 자리보다 약 48mm 아래' },
-};
-// 1번 자리를 0으로 본 손자리의 높이(mm, 아래가 -)
-const HEIGHT = { G: 0, A: -10.8, C: -48.3 };
-// 음역(4, 5), 숫자, 반음, 계이름, 음이름, 줄, 손가락, 당김(mm), 손자리, 그림, 클립, 근거
-// 클립 이름이 Trial_로 시작하는 음은 운지표에 없어서 시험으로 만든 음이다(해금 선생님의 확인 전)
-const ROWS = [
-  [4, 1, 0, '도', 'C4', '중', '식지', 2.0, 'G', 'g_i0', '01_Do_C4', '1번 안현법 黃'],
-  [4, 2, 0, '레', 'D4', '중', '장지', 6.6, 'G', 'g_m2', '02_Re_D4', '1번 안현법 太'],
-  [4, 3, 0, '미', 'E4', '중', '무명지', 8.7, 'G', 'g_r4', '03_Mi_E4', '1번 안현법 姑'],
-  [4, 4, 0, '파', 'F4', '중', '무명지', 12.5, 'G', 'g_r5', '04_Fa_F4', '1번 안현법 仲'],
-  [4, 5, 0, '솔', 'G4', '유', '식지', 2.0, 'G', 'g_i0', '05_Sol_G4', '1번 안현법 林'],
-  [4, 6, 0, '라', 'A4', '유', '장지', 6.6, 'G', 'g_m2', '06_La_A4', '1번 안현법 南'],
-  [4, 7, 0, '시', 'B4', '유', '무명지', 8.7, 'G', 'g_r4', '08_Si_B4', '1번 안현법 (應)'],
-  [5, 1, 0, '도', 'C5', '유', '무명지', 12.5, 'G', 'g_r5', '09_Do_C5', '1번 안현법 潢'],
-  [5, 2, 0, '레', 'D5', '유', '소지', 9.4, 'G', 'g_p7', '10_Re_D5', '1번 안현법 汰'],
-  [5, 3, 0, '미', 'E5', '유', '소지', 15.7, 'G', 'g_p9', 'Trial_Mi_E5', '운지표에 없음'],
-  [5, 4, 0, '파', 'F5', '유', '소지', 18.1, 'G', 'g_p10', '11_Fa_F5', '1번 안현법 ○㳞'],
-  [5, 5, 0, '솔', 'G5', '유', '소지', 22.1, 'G', 'g_p12', '12_Sol_G5', '1번 안현법 ○淋'],
-  [5, 6, 0, '라', 'A5', '유', '소지', 11.5, 'C', 'h_p9', 'Trial_La_A5', '운지표에 없음'],
-  [5, 7, 0, '시', 'B5', '유', '소지', 16.3, 'C', 'h_p11', 'Trial_Si_B5', '운지표에 없음'],
-  [4, 1, 1, '도♯', 'C♯4', '중', '식지', 2.0, 'A', 'a_i0', 'Set6_01_ReFlat_Db4', '6번 안현법 㒇'],
-  [4, 2, 1, '레♯', 'D♯4', '중', '장지', 6.0, 'A', 'a_m2', 'Set6_02_MiFlat_Eb4', '6번 안현법 黃'],
-  [4, 4, 1, '파♯', 'F♯4', '중', '무명지', 11.7, 'A', 'a_r5', 'Set6_04_SolFlat_Gb4', '6번 안현법 (夾)'],
-  [4, 5, 1, '솔♯', 'G♯4', '유', '식지', 2.0, 'A', 'a_i0', 'Set6_05_LaFlat_Ab4', '6번 안현법 仲'],
-  [4, 6, 1, '라♯', 'A♯4', '유', '장지', 6.0, 'A', 'a_m2', 'Set6_06_SiFlat_Bb4', '6번 안현법 林'],
-  [5, 1, 1, '도♯', 'C♯5', '유', '무명지', 11.7, 'A', 'a_r5', 'Set6_08_ReFlat_Db5', '6번 안현법 (無)'],
-  [5, 2, 1, '레♯', 'D♯5', '유', '소지', 8.3, 'A', 'a_p7', 'Set6_09_MiFlat_Eb5', '6번 안현법 潢'],
-  [5, 4, 1, '파♯', 'F♯5', '유', '소지', 17.4, 'A', 'a_p10', 'Set6_11_SolFlat_Gb5', '6번 안현법 (浹)'],
-  [5, 5, 1, '솔♯', 'G♯5', '유', '소지', 21.4, 'A', 'a_p12', 'Trial_LaFlat_Ab5', '운지표에 없음'],
-  [5, 6, 1, '라♯', 'A♯5', '유', '소지', 14.1, 'C', 'h_p10', 'Trial_SiFlat_Bb5', '운지표에 없음'],
-];
-const NOTES = ROWS.map(([oct, deg, sharp, sol, pitch, str, finger, depth, pos, img, clip, src]) =>
-  ({ oct, deg, sharp, sol, pitch, str, finger, depth, pos, img, clip, src, trial: clip.startsWith('Trial_') }));
-const find = (oct, deg, sharp) => NOTES.find(n => n.oct === oct && n.deg === deg && n.sharp === +sharp);
 const SAME = { 3: ['미♯', '파'], 7: ['시♯', '한 옥타브 위의 도'] };          // ♯을 붙이면 다른 계이름과 같아지는 음
-const FLAT = { 'C♯': 'D♭', 'D♯': 'E♭', 'F♯': 'G♭', 'G♯': 'A♭', 'A♯': 'B♭' };
-const flatName = pitch => pitch.replace(/^[A-G]♯/, m => FLAT[m]);
-const strName = s => (s === '유' ? '유현' : '중현');
-const mm = d => '약 ' + Math.round(d) + 'mm';
-const bankName = n => (n.oct === 4 ? '낮은 ' : '높은 ') + n.sol;
 
 const st = { oct: 4, sharp: false, deg: 1, muted: false, cur: null };
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -123,13 +81,13 @@ let stage = null, job = 0, hand = null, sliding = false, view = 'tips', cueTimer
 let settle = null;                                // 켜고 있는 활이 끝났는지(true) 끊겼는지(false)를 기다리는 쪽에 알린다
 const N3 = {};
 const note3d = clip => (N3[clip] ||= { shape: stage.D.notes[clip][0], line: stage.D.notes[clip][1] });
-function cue(text) {
+function cue(text, ms = 1600) {
   const c = $('cue');
   c.textContent = text; c.hidden = false;
   clearTimeout(cueTimer);
-  cueTimer = setTimeout(() => { c.hidden = true; }, 1600);
+  cueTimer = setTimeout(() => { c.hidden = true; }, ms);
 }
-function stop() { job++; sliding = false; stage?.stop(); player.stop(); settle?.(false); }
+function stop() { job++; sliding = false; stage?.stop(); player.stop(); player.hush(); settle?.(false); }
 // 소리와 그림을 함께 켠다. 값: 끝까지 켰으면 true, 다른 조작에 끊겼으면 false
 const stroke = opt => new Promise(res => {
   settle?.(false);
@@ -170,7 +128,7 @@ async function prepare(n, clip, bow, forced) {
 async function perform(n, want, skipPrepare = false) {
   player.open();                                  // 누른 순간에 소리를 켤 수 있게 연다
   if (!n || !n.clip) { stop(); return false; }
-  if (!stage) { job++; player.stop(); return stroke({ name: n.clip + '_Pull', end: 1.3, frame() {} }); }
+  if (!stage) { job++; player.stop(); return stroke({ name: n.clip + '_' + (want || 'Pull'), end: 1.3, frame() {} }); }
   const bow = want || (stage.bowAt() > 0 ? 'Push' : 'Pull'), clip = n.clip + '_' + bow, s = note3d(n.clip);
   if (!skipPrepare && !(await prepare(n, clip, bow, !!want))) return false;
   return stroke({ name: clip, end: stage.clip(clip).duration, frame: t => stage.at(clip, t, s) });
@@ -197,6 +155,7 @@ async function open3d() {
       onBytes: got => { $('wait').textContent = '3D 손을 불러오는 중 ' + Math.min(99, Math.round(got / total * 100)) + '%'; },
       onContextLost: () => {
         halt();
+        song.stop();
         stop();
         stage = null;
         $('shot').classList.remove('on');
@@ -331,7 +290,7 @@ async function awake(on) {
     const policy = document.permissionsPolicy || document.featurePolicy;
     if (policy && !policy.allowsFeature('screen-wake-lock')) return;       // 허용되지 않는 틀 안(아티팩트 뷰어)에서는 요청하지 않는다
     const l = await navigator.wakeLock.request('screen');
-    if (P.mode && !P.lock) {
+    if ((P.mode || song.playing) && !P.lock) {
       P.lock = l;
       l.addEventListener('release', () => { if (P.lock === l) P.lock = null; }, { once: true });
     } else {
@@ -480,19 +439,29 @@ const step = d => { if (!SCALE.length) return; jump(Math.max(0, Math.min(SCALE.l
 function tab(name) {
   if (P.tab === name) return;
   halt();
+  if (P.tab === 'song') song.close();
   stop();
   P.tab = name;
   $('app').dataset.tab = name;
   for (const b of $('tabs').children) b.setAttribute('aria-selected', String(b.dataset.tab === name));
   $('pane-pick').hidden = name !== 'pick';
   $('pane-scale').hidden = name !== 'scale';
+  $('pane-song').hidden = name !== 'song';
   $('turn').hidden = name !== 'scale';
   if (name === 'scale') {
     point(SCALE.indexOf(st.cur));
     phase('idle', SCALE.length ? IDLE : '음계 연습 자료를 불러오지 못했습니다.');
     if (SCALE.length) { player.load('Scale_Up'); player.load('Scale_Down'); }
   }
+  if (name === 'song') song.open();
 }
+
+// ── 곡 연습 ──
+// 곡의 음을 적을 때는 숫자 단추도 그 음을 가리키게 한다. 3D는 늦게 열리고 끊길 수도 있어서 함수로 넘긴다
+const song = createSong({
+  show: n => { st.oct = n.oct; st.sharp = !!n.sharp; st.deg = n.deg; show(n); },
+  prepare, perform, stop, cue, awake, reveal, note3d, stage: () => stage, player, calm,
+});
 
 document.querySelectorAll('.seg [data-oct]').forEach(b => b.addEventListener('click', () => { st.oct = +b.dataset.oct; pick(st.deg); }));
 $('sharp').addEventListener('click', () => { st.sharp = !st.sharp; pick(st.deg); });
@@ -534,6 +503,7 @@ addEventListener('keydown', e => {
     if ((e.code === 'ArrowRight' || e.code === 'ArrowLeft') && !typing) { e.preventDefault(); if (!e.repeat) step(e.code === 'ArrowRight' ? 1 : -1); return; }
     if (e.code === 'Escape' && P.mode) { halt(); return; }
   }
+  if (P.tab === 'song' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && song.key(e)) return;
   if (P.tab !== 'pick' || typing) return;
   const m = /^(?:Digit|Numpad)([1-7])$/.exec(e.code);
   if (!m || e.metaKey) return;
@@ -554,8 +524,8 @@ $('views').addEventListener('click', e => {
   for (const x of $('views').children) x.setAttribute('aria-pressed', String(x === b));
   stage.view(view, calm ? 0 : 500);
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { halt(); stop(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { halt(); song.stop(); stop(); } });
 
-window.hg = { st, P, TURN, player };               // 검사용
+window.hg = { st, P, TURN, player, song };               // 검사용
 show(find(4, 1, false));
 open3d();

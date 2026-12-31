@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>해금 계이름 앱 구상</title>
-<meta name="claude:search" content="해금 계이름을 배우는 모바일 웹앱의 시험 화면. 숫자 단추나 Ctrl, Shift, Alt와 숫자 키로 낮은 음, 높은 음, 반음을 고르면 두 손의 3D가 움직이며 켜는 줄과 합성음이 나온다. 음계 연습에서는 도레미파솔라시도를 시범으로 보거나 한 음씩 듣고 따라 켠다. 설명은 내려받는 문서로 따로 제공한다. 옻칠 자주색과 흰색 화면.">
+<meta name="claude:search" content="해금 계이름을 배우는 모바일 웹앱의 시험 화면. 숫자 단추나 Ctrl, Shift, Alt와 숫자 키로 낮은 음, 높은 음, 반음을 고르면 두 손의 3D가 움직이며 켜는 줄과 합성음이 나온다. 음계 연습에서는 도레미파솔라시도를 시범으로 보거나 한 음씩 듣고 따라 켠다. 곡 연습에서는 짧은 곡 다섯을 듣기, 한 음씩, 어려운 곳, 따라 켜기의 네 걸음으로 익힌다. 설명은 내려받는 문서로 따로 제공한다. 옻칠 자주색과 흰색 화면.">
 
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -114,7 +114,7 @@ kbd{font-family:inherit;font-size:11px;font-weight:500;border:1px solid var(--li
 .go #halt{grid-column:1/-1;border-color:var(--ink)}
 .order{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .order button{min-height:48px;padding:0 4px;border:1px solid var(--line);border-radius:12px;background:var(--bg);font-size:14.5px;font-weight:600}
-.tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:4px -12px -12px;border-top:1px solid var(--line);background:var(--bg)}
+.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:4px -12px -12px;border-top:1px solid var(--line);background:var(--bg)}
 .tabs button{min-height:52px;padding:0 4px;border:0;border-radius:0;background:none;font-size:15px;font-weight:600;color:var(--dim)}
 .tabs button:focus-visible{outline-offset:-3px}
 .pad .tabs button[aria-selected=true]{background:none;color:var(--red);box-shadow:inset 0 3px 0 var(--red)}
@@ -137,6 +137,49 @@ kbd{font-family:inherit;font-size:11px;font-weight:500;border:1px solid var(--li
 .now.yours{background:var(--yours)}
 .shot.yours::after{content:"";position:absolute;inset:0;border:4px solid var(--thread);pointer-events:none}
 .app[data-tab=scale] .srcline{display:none}
+.app[data-tab=song] .srcline{display:none}
+.app[data-tab=song] :is(.cue,.wait){bottom:42px}
+.bowkey{position:absolute;left:6px;bottom:8px;margin:0;padding:3px 10px;border-radius:12px;background:#2b1113e6;color:#fff;font-size:13px;line-height:1.45;font-weight:600;pointer-events:none}
+.beat{position:absolute;left:50%;top:50%;display:grid;place-items:center;width:104px;height:104px;margin:-52px 0 0 -52px;border-radius:50%;background:#2b1113d9;color:var(--thread);font-size:64px;line-height:1;font-weight:700;pointer-events:none}
+.hint{grid-column:1/-1;min-height:47px;line-height:1.45}
+.hint b{display:block;font-size:16px;font-weight:600}
+.hint span{display:block;font-size:14.5px;color:var(--dim)}
+.shead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.shead select{width:100%;height:48px;padding:0 10px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font:inherit;font-size:16px;font-weight:600}
+.lines{display:grid;grid-template-columns:48px 52px 48px;align-items:center;text-align:center;font-size:14px;font-variant-numeric:tabular-nums}
+.lines button{height:48px;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.lines button:disabled,.sctl button:disabled{opacity:.4;cursor:default}
+.lines svg{display:block;width:16px;height:16px;margin:auto;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.strip{position:relative;display:flex;gap:3px;min-height:58px;overflow-x:auto;scrollbar-width:none}
+.strip .bar{flex:0 0 1px;margin:4px 1px;background:var(--dim)}
+.cell{position:relative;display:grid;justify-items:center;align-content:center;flex:1 1 0;min-width:24px;padding:6px 0 2px;border:1px solid var(--line);border-top:3px solid transparent;border-radius:8px;background:var(--bg);line-height:1.2}
+.cell.yu{border-top-color:var(--yu)}
+.cell b{position:relative;font-size:18px;font-weight:700}
+.cell.high b::before{content:"";position:absolute;left:50%;top:-5px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:currentColor}
+.cell small{font-size:11.5px;color:var(--dim)}
+.cell.past b{opacity:.5}
+.cell.hard::before{content:"";position:absolute;left:1px;top:1px;border:4px solid transparent;border-top:6px solid var(--red);border-bottom:0}
+.cell[aria-current]{background:var(--sel);border-color:var(--sel);color:var(--silk)}
+.cell.yu[aria-current]{border-top-color:var(--yu)}
+.cell[aria-current] small{color:var(--soft)}
+.cell[aria-current].hard::before{border-top-color:var(--thread)}
+.strip.spots{gap:6px}
+.strip.spots p{align-self:center;font-size:14.5px;color:var(--dim)}
+.strip.spots button{display:grid;justify-items:center;align-content:center;flex:1 1 0;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--bg);line-height:1.3}
+.strip.spots b{font-size:16px}
+.strip.spots small{font-size:11.5px;color:var(--dim)}
+.strip.spots button[aria-pressed=true]{background:var(--opt-on);border-color:var(--red);box-shadow:inset 0 0 0 1px var(--red);color:var(--ink)}
+.strip.spots button[aria-pressed=true] small{color:var(--dim)}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.steps button,.sctl button{min-height:48px;padding:0 2px;border:1px solid var(--line);border-radius:12px;background:var(--bg);font-size:14px;font-weight:600;white-space:nowrap}
+.steps button[aria-pressed=true],.sctl button:is(#s-loop,#s-count,.mute)[aria-pressed=true]{background:var(--opt-on);border-color:var(--red);box-shadow:inset 0 0 0 1px var(--red);color:var(--ink)}
+.sctl{display:flex;gap:5px}
+.sctl button{flex:0 1 auto;min-width:48px;min-height:52px;padding:0 8px;font-size:13.5px}
+.sctl #s-go{flex:1 1 76px;background:var(--sel);border-color:var(--sel);color:var(--silk);font-size:16px;font-weight:700}
+.sctl #s-go[aria-disabled=true]{opacity:.7;cursor:default}
+.sinfo{font-size:12.5px;line-height:1.5;color:var(--dim)}
+@media(max-width:389px){.sctl{gap:4px}.sctl button{padding:0 5px;font-size:12.5px}.steps button{font-size:13px}}
+@media(max-width:345px){.sctl{gap:3px}.sctl button{padding:0 2px;font-size:11.5px}.sctl #s-go{flex-basis:60px;font-size:14px}.strip{gap:2px}}
 @media(hover:none){.seg kbd,.keyhint{display:none}}
 .doc{display:grid;gap:34px}
 .doc h2{margin-bottom:10px;font-size:22px;line-height:1.3;letter-spacing:-.01em}
@@ -172,6 +215,8 @@ kbd{font-family:inherit;font-size:11px;font-weight:500;border:1px solid var(--li
       <div class="tags" id="tags" aria-hidden="true"><b data-t="식지" hidden>식지</b><b data-t="장지" hidden>장지</b><b data-t="무명지" hidden>무명지</b><b data-t="소지" hidden>소지</b></div>
       <p class="wait" id="wait">3D 손을 불러오는 중</p>
       <p class="cue" id="cue" role="status" hidden></p>
+      <p class="bowkey" id="bowkey" hidden></p>
+      <div class="beat" id="beat" aria-hidden="true" hidden></div>
       <span class="ringkey" id="ringkey" hidden><i></i>1번 자리 높이</span>
       <span class="trialkey" id="trialkey" hidden>시험 · 선생님 확인 전</span>
       <div class="views" id="views" role="group" aria-label="보는 쪽" hidden><button type="button" data-v="tips" aria-pressed="true">손끝</button><button type="button" data-v="left" aria-pressed="false">왼손</button><button type="button" data-v="duo" aria-pressed="false">두 손</button></div>
@@ -196,6 +241,7 @@ kbd{font-family:inherit;font-size:11px;font-weight:500;border:1px solid var(--li
       <li><span class="k">당김</span><span><b id="vdep">약 2mm</b><span class="meter"><i id="vmeter"></i></span></span></li>
     </ul>
     <p class="srcline" id="srcline">운지표: 1번 안현법 黃 · 1번 자리(산성에서 식지까지 약 151mm)</p>
+    <p class="hint" id="hint" hidden><b id="hint-head"></b><span id="hint-body"></span></p>
     <div class="turn" id="turn" data-mode="echo" data-phase="idle" hidden>
       <div class="phase" aria-hidden="true"><span id="ph1"><i id="flbar"></i><b id="ph1t">① 듣기</b></span><span id="ph2"><i id="phbar"></i><b>② 따라 켜기</b></span></div>
       <p id="tmsg"></p>
@@ -234,9 +280,37 @@ kbd{font-family:inherit;font-size:11px;font-weight:500;border:1px solid var(--li
         <button type="button" class="mute" aria-pressed="false">소리 켜짐</button>
       </div>
     </div>
+    <div class="pane" id="pane-song" role="tabpanel" aria-labelledby="tab-song" hidden>
+      <div class="shead">
+        <select id="song-pick" aria-label="곡 고르기"></select>
+        <div class="lines" id="lines">
+          <button type="button" id="line-prev" aria-label="앞 줄"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button>
+          <span id="line-no"></span>
+          <button type="button" id="line-next" aria-label="다음 줄"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
+        </div>
+      </div>
+      <div class="strip" id="strip"></div>
+      <div class="steps" id="steps" role="group" aria-label="연습 걸음">
+        <button type="button" data-step="0">듣기</button>
+        <button type="button" data-step="1">한 음씩</button>
+        <button type="button" data-step="2">어려운 곳</button>
+        <button type="button" data-step="3">따라 켜기</button>
+      </div>
+      <div class="sctl" id="sctl" role="group" aria-label="곡 연습 조작">
+        <button type="button" id="s-back">이전 음</button>
+        <button type="button" id="s-go"><svg class="ic i-go" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 .4 9.2 5 1.5 9.6z"/></svg><svg class="ic i-stop" viewBox="0 0 10 10" aria-hidden="true" hidden><rect x="1" y="1" width="8" height="8" rx="1"/></svg><span>듣기</span></button>
+        <button type="button" id="s-again">다시 켜기</button>
+        <button type="button" id="s-speed">70%</button>
+        <button type="button" id="s-loop" aria-pressed="false">줄 반복</button>
+        <button type="button" id="s-count" aria-pressed="true">예비 박</button>
+        <button type="button" class="mute" aria-pressed="false">소리 켜짐</button>
+      </div>
+      <p class="sinfo" id="song-info"></p>
+    </div>
     <div class="tabs" id="tabs" role="tablist" aria-label="화면">
       <button type="button" id="tab-pick" role="tab" data-tab="pick" aria-selected="true" aria-controls="pane-pick">계이름 고르기</button>
       <button type="button" id="tab-scale" role="tab" data-tab="scale" aria-selected="false" aria-controls="pane-scale">음계 연습</button>
+      <button type="button" id="tab-song" role="tab" data-tab="song" aria-selected="false" aria-controls="pane-song">곡 연습</button>
     </div>
   </div>
 </div>
